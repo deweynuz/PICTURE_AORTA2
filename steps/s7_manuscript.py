@@ -309,11 +309,33 @@ def main():
                 + md_table(ag[['Population', 'ARI (95 % CI)', 'NMI (95 % CI)']], index=False) + '\n')
 
     # ── Table 2 ────────────────────────────────────────────────────────────────────────────────────────────
-    parts = []
+    from scipy import stats
+    parts, s7parts = [], []
+    S7_ROWS = ('Weight', 'Hypertension', 'Diabetes', 'Chronic kidney disease', 'Coronary artery disease', 'COPD')
+    tr = pd.read_pickle(C.TRAJ)[['cohort', 'patient_id', 'dt_d', 'scr_norm']]
+    tr['patient_id'] = tr['patient_id'].astype(str)
+    tr = tr[tr['dt_d'] >= 0].sort_values('dt_d').groupby(['cohort', 'patient_id'], as_index=False).first()
+    tr = tr.merge(pop[['uid', 'cohort', 'patient_id', 'baseline_scr_umol']].astype({'patient_id': str}), on=['cohort', 'patient_id'])
+    first_scr = (tr['scr_norm'] * tr['baseline_scr_umol']).set_axis(tr['uid'])
     for s, src, _ in views:
         ch = rd(R, 'phenotype', f'T2_characteristics_{s}_{MAIN}.csv', index_col=0)
         oc = rd(R, 'phenotype', f'T3_outcomes_{s}_{MAIN}.csv', index_col=0)
         oc['P'] = ''
+        # first creatinine after surgery (µmol/L), by class
+        cl = A[(A['set'] == s) & (A['source'] == src) & (A['method'] == MAIN)][['uid', 'class']]
+        g = [first_scr.reindex(cl.loc[cl['class'] == int(c[1:]), 'uid']).dropna() for c in oc.columns if c.startswith('C')]
+        fr = {c: f"{x.median():.0f} [{x.quantile(.25):.0f}–{x.quantile(.75):.0f}]" for c, x in zip([c for c in oc.columns if c.startswith('C')], g)}
+        pk = stats.kruskal(*g).pvalue
+        fr['P'] = '< 0.001' if pk < 0.001 else f'{pk:.3f}'
+        ch.loc['First creatinine after surgery, µmol/L, median [IQR]'] = pd.Series(fr)
+        num[f'{s}_first_scr_umol'] = {short[int(c[1:])]: v for c, v in fr.items() if c != 'P'}
+        # weight and comorbidities go to Table S7; the landmark lengths of stay stay in phenotype/T3
+        s7 = ch.loc[[i for i in ch.index if i.startswith(S7_ROWS)]].copy()
+        ch = ch.drop(index=s7.index)
+        oc = oc.drop(index=[i for i in oc.index if i.startswith('Landmark') and 'stay' in i])
+        s7.columns = [f"{SET_LAB[s].split(' (')[0]} — {short[int(c[1:])]}" if c.startswith('C') else
+                      f"{SET_LAB[s].split(' (')[0]} — P" for c in s7.columns]
+        s7parts.append(s7)
         both = pd.concat([ch, oc])
         both.columns = [f"{SET_LAB[s].split(' (')[0]} — {short[int(c[1:])]}" if c.startswith('C') else
                         f"{SET_LAB[s].split(' (')[0]} — P" for c in both.columns]
@@ -327,6 +349,9 @@ def main():
     t3 = pd.concat(parts, axis=1).fillna('—')
     t3.index.name = 'Characteristic'
     save(t3, OUT, 'Table2_phenotype_outcomes', title='Table 2. Characteristics and outcomes by trajectory class')
+    t7 = pd.concat(s7parts, axis=1).fillna('—')
+    t7.index.name = 'Characteristic'
+    save(t7, SUP, 'TableS7_weight_comorbidities', title='Table S7. Weight and comorbidities by trajectory class')
 
     # ── Supplement ─────────────────────────────────────────────────────────────────────────────────────────
     # S1 flow
@@ -435,7 +460,8 @@ def main():
            '| Table S2 | supplement/TableS2_class_shape_quality | Shape descriptors and classification quality. |',
            '| Table S3 | supplement/TableS3_stability | Independent re-run in the validation set and bootstrap. |',
            '| Table S4 | supplement/TableS4_classes_by_cohort | Classes by cohort. |',
-           '| Table S6 | supplement/TableS6_class_composition | KDIGO composition of each class. |']
+           '| Table S6 | supplement/TableS6_class_composition | KDIGO composition of each class. |',
+           '| Table S7 | supplement/TableS7_weight_comorbidities | Weight and comorbidities by trajectory class. |']
     with open(os.path.join(OUT, 'MANUSCRIPT_ITEMS.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(idx) + '\n')
     print(f"manuscript items written to {OUT}; classes: " + '; '.join(names[c] for c in sorted(names)))
