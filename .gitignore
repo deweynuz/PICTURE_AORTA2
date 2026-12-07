@@ -1,0 +1,21 @@
+# Patient-level data and everything derived from it never enter this repository
+preparation/prepared/
+preparation/cache/
+preparation/funnel_logs/
+exchange/
+results/
+_to_delete/
+*.pkl
+*.parquet
+*.csv
+*.csv.gz
+*.xlsx
+*.xls
+*.rds
+*.RData
+# tooling
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+.Rhistory
